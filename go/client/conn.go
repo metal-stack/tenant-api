@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"connectrpc.com/connect/v2"
-	"connectrpc.com/connect/v2/connectgzip"
 	"connectrpc.com/connect/v2/connecthttp"
 )
 
@@ -45,25 +44,22 @@ func New(config *DialConfig) (Client, error) {
 		authInterceptor := newAuthInterceptor(config.Token)
 		c.interceptors = append(c.interceptors, authInterceptor)
 	}
+	if config.Namespace != "" {
+		c.interceptors = append(c.interceptors, NamespaceInterceptor(config.Namespace))
+	}
 	if config.Log != nil {
 		loggingInterceptor := newLoggingInterceptor(config.Log)
 		c.interceptors = append(c.interceptors, loggingInterceptor)
-	}
-	if config.Namespace != "" {
-		c.interceptors = append(c.interceptors, NamespaceInterceptor(config.Namespace))
 	}
 	if config.UserAgent != "" {
 		c.interceptors = append(c.interceptors, newUserAgentInterceptor(config.UserAgent))
 	}
 	c.interceptors = append(c.interceptors, config.Interceptors...)
 
-	gzipCompressor := connectgzip.New()
-	options := []connecthttp.Option{
-		connecthttp.WithCompressors(gzipCompressor),
-		connecthttp.WithSendCompression(gzipCompressor.Name()),
-	}
+	// gzip is registered by default for responses; requests are sent
+	// uncompressed, as with the previous connect v1 client.
 	c.httpClient = connect.NewClient(
-		connecthttp.NewTransport(c.config.HttpClient(), c.config.BaseURL, options...),
+		connecthttp.NewTransport(c.config.HttpClient(), c.config.BaseURL),
 		c.interceptors...,
 	)
 

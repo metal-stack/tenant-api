@@ -272,3 +272,34 @@ func Test_Client(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+func Test_Client_ReusedCallInfoDoesNotDuplicateHeaders(t *testing.T) {
+	c, err := New(&DialConfig{
+		BaseURL:   "http://localhost",
+		Token:     "token",
+		UserAgent: "ua",
+		Interceptors: []connect.ClientInterceptor{
+			NewTestInterceptor(t, []ClientCall{
+				{
+					WantRequest:  &v1.VersionServiceGetRequest{},
+					WantResponse: func() proto.Message { return &v1.VersionServiceGetResponse{} },
+				},
+				{
+					WantRequest:  &v1.VersionServiceGetRequest{},
+					WantResponse: func() proto.Message { return &v1.VersionServiceGetResponse{} },
+				},
+			}),
+		},
+	})
+	require.NoError(t, err)
+
+	ctx, info := connect.NewClientContext(t.Context())
+
+	for range 2 {
+		_, err = c.Apiv1().Version().Get(ctx, &v1.VersionServiceGetRequest{})
+		require.NoError(t, err)
+	}
+
+	require.Equal(t, []string{"Bearer token"}, info.RequestHeader().Values("Authorization"))
+	require.Equal(t, []string{"ua"}, info.RequestHeader().Values("User-Agent"))
+}

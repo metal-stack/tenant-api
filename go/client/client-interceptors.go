@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"reflect"
 
@@ -14,7 +16,9 @@ func newAuthInterceptor(token string) connect.ClientInterceptor {
 	return func(next connect.ClientFunc) connect.ClientFunc {
 		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
 			if info, ok := connect.CallInfoForClientContext(ctx); ok {
-				info.RequestHeader().Add("Authorization", "Bearer "+token)
+				// Set rather than Add: a CallInfo reused via connect.NewClientContext keeps
+				// its request headers across calls, so Add would duplicate the header.
+				info.RequestHeader().Set("Authorization", "Bearer "+token)
 			}
 			return next(ctx, spec)
 		}
@@ -25,7 +29,7 @@ func newUserAgentInterceptor(userAgent string) connect.ClientInterceptor {
 	return func(next connect.ClientFunc) connect.ClientFunc {
 		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
 			if info, ok := connect.CallInfoForClientContext(ctx); ok {
-				info.RequestHeader().Add("User-Agent", userAgent)
+				info.RequestHeader().Set("User-Agent", userAgent)
 			}
 			return next(ctx, spec)
 		}
@@ -57,7 +61,14 @@ func (s *loggingClientStream) Send(msg any) error {
 
 func (s *loggingClientStream) Receive(msg any) error {
 	err := s.ClientStream.Receive(msg)
-	s.log.Debug("response", "procedure", s.procedure, "payload", msg, "error", err)
+	switch {
+	case err == nil:
+		s.log.Debug("response", "procedure", s.procedure, "payload", msg)
+	case errors.Is(err, io.EOF):
+		// regular end of stream, nothing to log
+	default:
+		s.log.Debug("response", "procedure", s.procedure, "error", err)
+	}
 	return err
 }
 
@@ -89,14 +100,14 @@ func (s *namespaceClientStream) Send(msg any) error {
 	case interface {
 		GetProjectMember() *v1.ProjectMember
 	}:
-		if r.GetProjectMember().Namespace == "" {
-			r.GetProjectMember().Namespace = s.namespace
+		if pm := r.GetProjectMember(); pm != nil && pm.Namespace == "" {
+			pm.Namespace = s.namespace
 		}
 	case interface {
 		GetTenantMember() *v1.TenantMember
 	}:
-		if r.GetTenantMember().Namespace == "" {
-			r.GetTenantMember().Namespace = s.namespace
+		if tm := r.GetTenantMember(); tm != nil && tm.Namespace == "" {
+			tm.Namespace = s.namespace
 		}
 	}
 

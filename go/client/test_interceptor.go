@@ -82,7 +82,23 @@ func (s *testClientStream) Receive(msg any) error {
 		return connect.NewError(connect.CodeInternal, fmt.Sprintf("response is not a proto.Message: %T", msg))
 	}
 
-	proto.Merge(res, s.call.WantResponse())
+	if s.call.WantResponse == nil {
+		s.t.Errorf("neither WantResponse nor WantError is set for call returning %T", msg)
+		s.t.FailNow()
+	}
+
+	want := s.call.WantResponse()
+	if want == nil {
+		s.t.Errorf("WantResponse returned nil for call returning %T", msg)
+		s.t.FailNow()
+	}
+
+	if got, expected := res.ProtoReflect().Descriptor().FullName(), want.ProtoReflect().Descriptor().FullName(); got != expected {
+		s.t.Errorf("response type mismatch: call returns %s, but WantResponse is %s", got, expected)
+		s.t.FailNow()
+	}
+
+	proto.Merge(res, want)
 
 	return nil
 }
